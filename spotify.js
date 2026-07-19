@@ -77,3 +77,60 @@ async function addTracksToPlaylist(playlistId, uris) {
     });
   }
 }
+
+// Follows Spotify's `next` cursor until exhausted, collecting `items` from each page.
+async function getAllPages(firstPath) {
+  const items = [];
+  let path = firstPath;
+  while (path) {
+    const page = await apiFetch(path);
+    items.push(...page.items);
+    path = page.next ? page.next.replace(API_BASE, '') : null;
+  }
+  return items;
+}
+
+async function getOwnedPlaylists(userId) {
+  const playlists = await getAllPages('/me/playlists?limit=50');
+  return playlists.filter((p) => p.owner?.id === userId);
+}
+
+// Local files (uri starting with spotify:local:) can't be added to another
+// account's playlist via the API, so they're filtered out and counted.
+async function getPlaylistTrackUris(playlistId) {
+  const items = await getAllPages(
+    `/playlists/${playlistId}/tracks?limit=100&fields=items(track(uri,is_local)),next`,
+  );
+  const uris = [];
+  let skippedLocal = 0;
+  for (const item of items) {
+    if (!item.track) continue;
+    if (item.track.is_local) skippedLocal++;
+    else uris.push(item.track.uri);
+  }
+  return { uris, skippedLocal };
+}
+
+async function getLikedTrackUris() {
+  const items = await getAllPages('/me/tracks?limit=50');
+  const uris = [];
+  let skippedLocal = 0;
+  for (const item of items) {
+    if (!item.track) continue;
+    if (item.track.is_local) skippedLocal++;
+    else uris.push(item.track.uri);
+  }
+  return { uris, skippedLocal };
+}
+
+// PUT /me/tracks caps at 50 ids per request; it takes bare ids, not URIs.
+async function saveTracksToLibrary(uris) {
+  const ids = uris.map((uri) => uri.split(':').pop());
+  for (let i = 0; i < ids.length; i += 50) {
+    const chunk = ids.slice(i, i + 50);
+    await apiFetch('/me/tracks', {
+      method: 'PUT',
+      body: JSON.stringify({ ids: chunk }),
+    });
+  }
+}

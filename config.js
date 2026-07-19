@@ -4,5 +4,6 @@ const SPOTIFY_CONFIG = {
   CLIENT_ID: 'YOUR_SPOTIFY_CLIENT_ID',
   // Must exactly match a Redirect URI registered on the Spotify app (including trailing slash).
   REDIRECT_URI: window.location.origin + window.location.pathname,
-  SCOPES: 'playlist-modify-public playlist-modify-private user-read-private',
+  SCOPES: 'playlist-modify-public playlist-modify-private playlist-read-private '
+    + 'user-library-read user-library-modify user-read-private',
 };

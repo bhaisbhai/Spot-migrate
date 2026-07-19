@@ -9,10 +9,15 @@
 <body>
   <header>
     <h1>Spot-migrate</h1>
-    <p class="subtitle">Turn a text file of tracks into a Spotify playlist.</p>
+    <p class="subtitle">Import a text file of tracks, or migrate playlists &amp; Liked Songs between Spotify accounts.</p>
   </header>
 
   <main>
+    <nav class="tabs">
+      <button id="tabImportBtn" class="tab-btn active">Text file import</button>
+      <button id="tabMigrateBtn" class="tab-btn">Migrate between accounts</button>
+    </nav>
+
     <section id="connectSection">
       <button id="connectBtn">Log in with Spotify</button>
       <p id="authError" class="error" hidden></p>
@@ -23,6 +28,7 @@
       <button id="logoutBtn" class="link-btn">Log out</button>
     </div>
 
+    <div id="importModeContainer">
     <section id="importSection" hidden>
       <h2>1. Paste or upload your track list</h2>
       <p class="hint">One track per line — "Artist - Title", a Spotify track link, or a spotify:track: URI.</p>
@@ -61,12 +67,21 @@
       <p id="resultMessage"></p>
       <a id="playlistLink" target="_blank" rel="noopener" hidden></a>
     </section>
+    </div>
+
+    <div id="migrateModeContainer" hidden>
+      <section id="migrateSection">
+        <h2>Migrate playlists &amp; Liked Songs to another account</h2>
+        <div id="migrateContent"></div>
+      </section>
+    </div>
   </main>
 
   <script src="config.js"></script>
   <script src="auth.js"></script>
   <script src="spotify.js"></script>
   <script src="parser.js"></script>
+  <script src="migrate.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

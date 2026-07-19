@@ -1,6 +1,8 @@
 const state = {
+  mode: 'import', // 'import' | 'migrate'
   user: null,
   entries: [], // { raw, type, artist?, title?, query?, id?, status, match }
+  migrate: { selectedIds: null, includeLiked: true, progress: '', result: null, error: null },
 };
 
 const els = {};
@@ -11,14 +13,18 @@ function qs(id) {
 
 async function init() {
   [
+    'tabImportBtn', 'tabMigrateBtn', 'importModeContainer', 'migrateModeContainer',
     'connectSection', 'connectBtn', 'authError',
     'userBar', 'userName', 'logoutBtn',
     'importSection', 'trackInput', 'fileInput', 'parseBtn',
     'reviewSection', 'reviewBody', 'matchSummary', 'rematchBtn',
     'createSection', 'playlistName', 'playlistPublic', 'playlistDesc', 'createBtn',
     'resultSection', 'resultMessage', 'playlistLink',
+    'migrateContent',
   ].forEach((id) => { els[id] = qs(id); });
 
+  els.tabImportBtn.addEventListener('click', () => { state.mode = 'import'; updateVisibility(); });
+  els.tabMigrateBtn.addEventListener('click', () => { state.mode = 'migrate'; updateVisibility(); });
   els.connectBtn.addEventListener('click', beginLogin);
   els.logoutBtn.addEventListener('click', () => { logout(); location.reload(); });
   els.parseBtn.addEventListener('click', onParse);
@@ -26,8 +32,10 @@ async function init() {
   els.createBtn.addEventListener('click', onCreatePlaylist);
   els.fileInput.addEventListener('change', onFileChosen);
 
+  let migrateRoleUsed = null;
   try {
-    await handleAuthCallback();
+    const cameBack = await handleAuthCallback();
+    if (cameBack) migrateRoleUsed = takePendingMigrateRole();
   } catch (err) {
     els.authError.textContent = err.message;
     els.authError.hidden = false;
@@ -36,21 +44,34 @@ async function init() {
   if (isLoggedIn()) {
     try {
       state.user = await getCurrentUser();
-      showLoggedIn();
     } catch (err) {
       els.authError.textContent = err.message;
       els.authError.hidden = false;
       logout();
     }
   }
+
+  state.mode = migrateRoleUsed || loadExport() ? 'migrate' : 'import';
+  updateVisibility();
 }
 
-function showLoggedIn() {
-  els.connectSection.hidden = true;
-  els.userBar.hidden = false;
-  els.userName.textContent = state.user.display_name || state.user.id;
-  els.importSection.hidden = false;
-  els.playlistName.value = 'Imported Playlist';
+function updateVisibility() {
+  const loggedIn = isLoggedIn();
+  els.connectSection.hidden = loggedIn || state.mode !== 'import';
+  els.userBar.hidden = !loggedIn;
+  if (loggedIn) els.userName.textContent = state.user?.display_name || state.user?.id || '';
+
+  els.tabImportBtn.classList.toggle('active', state.mode === 'import');
+  els.tabMigrateBtn.classList.toggle('active', state.mode === 'migrate');
+  els.importModeContainer.hidden = state.mode !== 'import';
+  els.migrateModeContainer.hidden = state.mode !== 'migrate';
+
+  els.importSection.hidden = !(loggedIn && state.mode === 'import');
+  if (loggedIn && state.mode === 'import' && !els.playlistName.value) {
+    els.playlistName.value = 'Imported Playlist';
+  }
+
+  if (state.mode === 'migrate') renderMigrateSection();
 }
 
 function onFileChosen(e) {
@@ -202,6 +223,180 @@ async function onCreatePlaylist() {
     els.createBtn.disabled = false;
     els.createBtn.textContent = 'Create Playlist & Add Tracks';
   }
+}
+
+// --- Migrate between accounts ---
+
+function renderMigrateSection() {
+  els.migrateContent.innerHTML = '';
+  const exportData = loadExport();
+  const loggedIn = isLoggedIn();
+
+  if (!exportData) {
+    renderMigrateStepSource(loggedIn);
+  } else if (!loggedIn || state.user?.id === exportData.sourceUser.id) {
+    renderMigrateStepSwitch(exportData, loggedIn);
+  } else {
+    renderMigrateStepImport(exportData);
+  }
+}
+
+function el(tag, props = {}, children = []) {
+  const node = document.createElement(tag);
+  Object.assign(node, props);
+  children.forEach((c) => node.appendChild(c));
+  return node;
+}
+
+function renderMigrateStepSource(loggedIn) {
+  const container = els.migrateContent;
+  container.appendChild(el('p', { textContent: 'Step 1: connect the Spotify account you want to migrate tracks FROM.' }));
+
+  if (!loggedIn) {
+    const btn = el('button', { textContent: 'Connect source account' });
+    btn.addEventListener('click', () => { setPendingMigrateRole('source'); beginLogin(); });
+    container.appendChild(btn);
+    return;
+  }
+
+  const status = el('p', { textContent: state.migrate.progress || '' });
+  const btn = el('button', { textContent: 'Export playlists & Liked Songs' });
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    state.migrate.error = null;
+    try {
+      await exportSourceAccount(state.user, (msg) => {
+        state.migrate.progress = msg;
+        status.textContent = msg;
+      });
+      state.migrate.progress = '';
+      renderMigrateSection();
+    } catch (err) {
+      status.textContent = `Failed: ${err.message}`;
+      btn.disabled = false;
+    }
+  });
+  container.append(btn, status);
+}
+
+function renderMigrateStepSwitch(exportData, loggedIn) {
+  const container = els.migrateContent;
+  const likedCount = exportData.likedTracks.uris.length;
+  container.appendChild(el('p', {
+    textContent: `Exported ${exportData.playlists.length} playlist(s) and ${likedCount} liked song(s) `
+      + `from ${exportData.sourceUser.displayName} on ${new Date(exportData.exportedAt).toLocaleString()}.`,
+  }));
+
+  const downloadBtn = el('button', { textContent: 'Download backup (.json)', className: 'secondary' });
+  downloadBtn.addEventListener('click', () => downloadExportAsFile(exportData));
+  container.appendChild(downloadBtn);
+
+  container.appendChild(el('p', {
+    textContent: 'Step 2: log out of Spotify.com in this browser (or open a private/incognito window), '
+      + 'then connect the account you want to migrate TO.',
+  }));
+  const connectBtn = el('button', { textContent: 'Connect destination account' });
+  connectBtn.addEventListener('click', () => {
+    if (loggedIn) logout();
+    setPendingMigrateRole('destination');
+    beginLogin();
+  });
+  container.appendChild(connectBtn);
+
+  const fileRow = el('div', { className: 'row' });
+  fileRow.appendChild(el('label', { textContent: 'Or load a previously downloaded export: ' }));
+  const fileInput = el('input', { type: 'file', accept: '.json' });
+  fileInput.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      saveExport(JSON.parse(text));
+      renderMigrateSection();
+    } catch {
+      alert('Could not read that file as a Spot-migrate export.');
+    }
+  });
+  fileRow.appendChild(fileInput);
+  container.appendChild(fileRow);
+
+  const startOverBtn = el('button', { textContent: 'Start over', className: 'link-btn' });
+  startOverBtn.addEventListener('click', () => { clearExport(); renderMigrateSection(); });
+  container.appendChild(startOverBtn);
+}
+
+function renderMigrateStepImport(exportData) {
+  const container = els.migrateContent;
+
+  if (state.migrate.result) {
+    const r = state.migrate.result;
+    container.appendChild(el('p', {
+      textContent: `Done — created ${r.playlistsCreated} playlist(s), added ${r.tracksAdded} track(s)`
+        + (r.likedAdded ? `, saved ${r.likedAdded} Liked Song(s)` : '')
+        + (r.skippedLocal ? `. Skipped ${r.skippedLocal} local file(s) Spotify's API can't transfer.` : '.'),
+    }));
+    const startOverBtn = el('button', { textContent: 'Start new migration' });
+    startOverBtn.addEventListener('click', () => {
+      clearExport();
+      state.migrate = { selectedIds: null, includeLiked: true, progress: '', result: null, error: null };
+      renderMigrateSection();
+    });
+    container.appendChild(startOverBtn);
+    return;
+  }
+
+  if (!state.migrate.selectedIds) {
+    state.migrate.selectedIds = new Set(exportData.playlists.map((p) => p.id));
+  }
+
+  container.appendChild(el('p', {
+    textContent: `Connected as ${state.user.display_name || state.user.id} — ready to import `
+      + `${exportData.sourceUser.displayName}'s export (${new Date(exportData.exportedAt).toLocaleString()}).`,
+  }));
+
+  const list = el('div', { className: 'checklist' });
+  exportData.playlists.forEach((p) => {
+    const label = el('label', { className: 'row' });
+    const checkbox = el('input', { type: 'checkbox', checked: state.migrate.selectedIds.has(p.id) });
+    checkbox.addEventListener('change', () => {
+      if (checkbox.checked) state.migrate.selectedIds.add(p.id);
+      else state.migrate.selectedIds.delete(p.id);
+    });
+    const localNote = p.skippedLocal ? ` (${p.skippedLocal} local file(s) skipped)` : '';
+    label.append(checkbox, document.createTextNode(` ${p.name} — ${p.uris.length} track(s)${localNote}`));
+    list.appendChild(label);
+  });
+  container.appendChild(list);
+
+  const likedCount = exportData.likedTracks.uris.length;
+  if (likedCount) {
+    const label = el('label', { className: 'row' });
+    const checkbox = el('input', { type: 'checkbox', checked: state.migrate.includeLiked });
+    checkbox.addEventListener('change', () => { state.migrate.includeLiked = checkbox.checked; });
+    label.append(checkbox, document.createTextNode(` Include Liked Songs (${likedCount} track(s))`));
+    container.appendChild(label);
+  }
+
+  const status = el('p', { textContent: state.migrate.progress });
+  const migrateBtn = el('button', { textContent: 'Migrate to this account' });
+  migrateBtn.addEventListener('click', async () => {
+    migrateBtn.disabled = true;
+    try {
+      const result = await importIntoDestination(
+        state.user.id,
+        exportData,
+        state.migrate.selectedIds,
+        state.migrate.includeLiked && likedCount > 0,
+        (msg) => { status.textContent = msg; },
+      );
+      state.migrate.result = result;
+      renderMigrateSection();
+    } catch (err) {
+      status.textContent = `Failed: ${err.message}`;
+      migrateBtn.disabled = false;
+    }
+  });
+  container.append(migrateBtn, status);
 }
 
 init();
