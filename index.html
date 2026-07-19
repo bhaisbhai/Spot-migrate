@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Spot-migrate</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <h1>Spot-migrate</h1>
+    <p class="subtitle">Turn a text file of tracks into a Spotify playlist.</p>
+  </header>
+
+  <main>
+    <section id="connectSection">
+      <button id="connectBtn">Log in with Spotify</button>
+      <p id="authError" class="error" hidden></p>
+    </section>
+
+    <div id="userBar" class="user-bar" hidden>
+      Connected as <strong id="userName"></strong>
+      <button id="logoutBtn" class="link-btn">Log out</button>
+    </div>
+
+    <section id="importSection" hidden>
+      <h2>1. Paste or upload your track list</h2>
+      <p class="hint">One track per line — "Artist - Title", a Spotify track link, or a spotify:track: URI.</p>
+      <textarea id="trackInput" rows="10" placeholder="Radiohead - Karma Police&#10;https://open.spotify.com/track/...&#10;spotify:track:..."></textarea>
+      <div class="row">
+        <input type="file" id="fileInput" accept=".txt" />
+        <button id="parseBtn">Parse &amp; Match</button>
+      </div>
+    </section>
+
+    <section id="reviewSection" hidden>
+      <h2>2. Review matches</h2>
+      <p id="matchSummary"></p>
+      <table>
+        <thead>
+          <tr><th>Add</th><th>Original line</th><th>Matched track</th><th>Retry</th></tr>
+        </thead>
+        <tbody id="reviewBody"></tbody>
+      </table>
+      <button id="rematchBtn" class="secondary">Retry unmatched</button>
+    </section>
+
+    <section id="createSection" hidden>
+      <h2>3. Create playlist</h2>
+      <div class="row">
+        <input type="text" id="playlistName" placeholder="Playlist name" />
+      </div>
+      <div class="row">
+        <input type="text" id="playlistDesc" placeholder="Description (optional)" />
+      </div>
+      <label class="row"><input type="checkbox" id="playlistPublic" /> Public playlist</label>
+      <button id="createBtn">Create Playlist &amp; Add Tracks</button>
+    </section>
+
+    <section id="resultSection" hidden>
+      <p id="resultMessage"></p>
+      <a id="playlistLink" target="_blank" rel="noopener" hidden></a>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="auth.js"></script>
+  <script src="spotify.js"></script>
+  <script src="parser.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
